@@ -1,0 +1,194 @@
+version: "3.8"
+
+services:
+  # ==========================================
+  # 1. Custom Microservices
+  # ==========================================
+  workout-api-app:
+    image: youwork-workout-api:latest
+    deploy:
+      replicas: 3
+      restart_policy:
+        condition: on-failure
+    ports:
+      - "8000:5000"
+    environment:
+      FLASK_ENV: production
+      DATABASE_URL: postgresql+psycopg://youwork:youwork_secret@postgres-primary:5432/youwork_db
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2F
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/youwork/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://localhost:8080/realms/youwork
+      KEYCLOAK_CLIENT_ID: youwork-client
+      FREE_POST_LIMIT: "10"
+    networks:
+      - public-ingress-net
+      - app-broker-net
+      - primary-db-net
+
+  analytics-generator:
+    image: youwork-analytics:latest
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+    ports:
+      - "8001:5001"
+    environment:
+      FLASK_ENV: production
+      DATABASE_URL: postgresql+psycopg://youwork:youwork_secret@postgres-replica:5432/youwork_db
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/youwork/protocol/openid-connect/certs
+      KEYCLOAK_ISSUER: http://localhost:8080/realms/youwork
+      KEYCLOAK_CLIENT_ID: youwork-client
+    networks:
+      - public-ingress-net
+      - replica-db-net
+
+  # ==========================================
+  # 2. Identity Provider (SSO)
+  # ==========================================
+  keycloak:
+    image: keycloak/keycloak:latest
+    command: ["start-dev", "--import-realm"]
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+    ports:
+      - "8080:8080"
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin_secret
+      KC_HOSTNAME: http://localhost:8080
+      KC_HTTP_ENABLED: "true"
+    configs:
+      - source: keycloak_realm
+        target: /opt/keycloak/data/import/realm-youwork.json
+    networks:
+      - public-ingress-net
+
+  # ==========================================
+  # 3. Databases (Primary + Hot-Standby Replicas)
+  # ==========================================
+  postgres-primary:
+    image: postgres:15-alpine
+    command: >
+      postgres
+      -c wal_level=replica
+      -c max_wal_senders=10
+      -c max_replication_slots=10
+      -c hot_standby=on
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+    environment:
+      POSTGRES_DB: youwork_db
+      POSTGRES_USER: youwork
+      POSTGRES_PASSWORD: youwork_secret
+      REPLICATOR_USER: replicator
+      REPLICATOR_PASSWORD: replicator_secret
+    configs:
+      - source: pg_init_primary
+        target: /docker-entrypoint-initdb.d/01-init-primary.sh
+        mode: 0755
+      - source: pg_schema
+        target: /docker-entrypoint-initdb.d/02-schema.sql
+        mode: 0644
+    volumes:
+      - pg_primary_data:/var/lib/postgresql/data
+    networks:
+      - primary-db-net
+      - replica-db-net
+
+  postgres-replica:
+    image: postgres:15-alpine
+    entrypoint: ["/bin/sh", "/usr/local/bin/replica-entrypoint.sh"]
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+    environment:
+      PGDATA: /var/lib/postgresql/pgdata_replica
+      PRIMARY_HOST: postgres-primary
+      PRIMARY_PORT: "5432"
+      REPLICATOR_USER: replicator
+      REPLICATOR_PASSWORD: replicator_secret
+    configs:
+      - source: pg_replica_entrypoint
+        target: /usr/local/bin/replica-entrypoint.sh
+        mode: 0755
+    networks:
+      - replica-db-net
+
+  # ==========================================
+  # 4. Cache, Message Broker & Search Engine
+  # ==========================================
+  redis:
+    image: redis:latest
+    command: ["redis-server", "--appendonly", "yes"]
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+    networks:
+      - app-broker-net
+
+  rabbitmq:
+    image: rabbitmq:latest
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    networks:
+      - app-broker-net
+
+  elasticsearch:
+    image: elasticsearch:9.5.7
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    networks:
+      - app-broker-net
+
+# ==========================================
+# Isolated Overlay Networks (Least Privilege)
+# ==========================================
+networks:
+  public-ingress-net:
+    driver: overlay
+    attachable: true
+  app-broker-net:
+    driver: overlay
+    attachable: true
+  primary-db-net:
+    driver: overlay
+    attachable: true
+  replica-db-net:
+    driver: overlay
+    attachable: true
+
+volumes:
+  pg_primary_data:
+  es_data:
+
+configs:
+  pg_init_primary:
+    file: ./infra/postgres/init-primary.sh
+  pg_schema:
+    file: ./infra/postgres/schema.sql
+  pg_replica_entrypoint:
+    file: ./infra/postgres/replica-entrypoint.sh
+  keycloak_realm:
+    file: ./infra/keycloak/realm-youwork.json

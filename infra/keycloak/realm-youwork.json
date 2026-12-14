@@ -1,0 +1,70 @@
+{
+  "realm": "youwork",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": true,
+  "roles": {
+    "realm": [
+      { "name": "free", "description": "Standard registered user" },
+      { "name": "premium", "description": "Subscribed user with unlimited workouts and full analytics" },
+      { "name": "moderator", "description": "Platform moderator" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "youwork-client",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": true,
+      "redirectUris": ["http://localhost:*", "http://127.0.0.1:*"],
+      "webOrigins": ["*"]
+    }
+  ],
+  "users": [
+    {
+      "username": "alice_free",
+      "firstName": "Alice",
+      "lastName": "Free",
+      "email": "alice@youwork.local",
+      "emailVerified": true,
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [{ "type": "password", "value": "password123", "temporary": false }],
+      "realmRoles": ["free"]
+    },
+    {
+      "username": "bob_free",
+      "firstName": "Bob",
+      "lastName": "Free",
+      "email": "bob@youwork.local",
+      "emailVerified": true,
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [{ "type": "password", "value": "password123", "temporary": false }],
+      "realmRoles": ["free"]
+    },
+    {
+      "username": "charlie_pro",
+      "firstName": "Charlie",
+      "lastName": "Pro",
+      "email": "charlie@youwork.local",
+      "emailVerified": true,
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [{ "type": "password", "value": "password123", "temporary": false }],
+      "realmRoles": ["premium"]
+    },
+    {
+      "username": "mod_admin",
+      "firstName": "Mod",
+      "lastName": "Admin",
+      "email": "mod@youwork.local",
+      "emailVerified": true,
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [{ "type": "password", "value": "password123", "temporary": false }],
+      "realmRoles": ["moderator"]
+    }
+  ]
+}
